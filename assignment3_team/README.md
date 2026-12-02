@@ -28,7 +28,7 @@
 | [4. 결과](#4-결과) | 인식 정확도, 계산 시간, 주행 결과 |
 | [5. 분석](#5-분석) | 충돌 원인, 느린 맵, 실시간 |
 | [6. 현황과 다음 단계](#6-현황과-다음-단계) | 알려진 문제, 다음 단계 후보 |
-| [7. 코드와 실행 방법](#7-코드와-실행-방법) | 파일, 준비, 명령 |
+| [7. 실행 방법](#7-실행-방법) | 준비, 실행 명령, 여러 맵 테스트, 자주 생기는 문제 |
 
 ## 현재 결과 요약 (2026-12-02)
 
@@ -47,19 +47,19 @@ seed 35에서 빨간불 앞에 섰다가 초록불에 다시 출발하는 10초 
 
 # 1. 인식 (팀원 모델)
 
-카메라 한 장(320×180 RGB)을 팀원 모델 3개가 처리합니다. 세 모델 모두 ONNX라 PyTorch 없이 onnxruntime으로 돌립니다. 구조와 학습은 팀원 저장소에 자세히 있습니다.
+전방 카메라 영상(320×180)이 들어오면 세 모델이 차례로 돕니다. 모두 ONNX 파일이라 PyTorch 없이 onnxruntime으로 실행합니다.
 
-| 모델 | 구조 | 입력 | 출력 | 시간 (이 노트북 CPU) |
+| 모델 | 하는 일 | 들어가는 것 | 나오는 것 | 한 번 계산 시간 |
 |---|---|---|---|---|
-| `lane_seg` | YOLO 시맨틱 분할 | RGB를 위아래 채워 192×320 | 차선 표시 마스크 | 10.7 ms |
-| `detector` | YOLO 검출 (one-to-many head + NMS) | RGB 2배 확대 384×640 | 박스: 차량 7종, 신호 빨강/초록 | 37.6 ms |
-| `lane_memory` | 조감도 + ConvGRU 메모리 + 트랜스포머 | 차선 마스크, 차량 마스크, 이동량 | 도로 모델 (위치, 방향, 반폭, 곡률 17점) | 46.3 ms |
+| `lane_seg` | 차선 픽셀 분할 | 카메라 영상 (위아래를 채워 320×192) | 차선 픽셀 마스크 180×320 | 10.7 ms |
+| `detector` | YOLO 객체 검출 | 카메라 영상 (2배로 키워 640×384) | 차 7종, 빨간불, 초록불 박스와 점수 | 37.6 ms |
+| `lane_memory` | 도로 모양 추정 (순환 신경망) | 차선 마스크, 차 박스 영역, 지난 메모리, 내 차 이동량 | 중앙선 위치와 방향, 도로 반폭, 곡률 17개 | 46.3 ms |
 
-검출은 신뢰도 0.25, IoU 0.5로 거릅니다. 차량 7종은 배달 오토바이, 스포츠 바이크, 세단, SUV, 화물 트럭, 관광버스, 트레일러입니다. 시간은 팀원 README의 값(약 4, 15, 17 ms)보다 길게 나왔는데, 이 노트북을 저전력 모드로 두고 재서 그런 것으로 보입니다.
+검출 결과는 점수 0.25 이상만 남기고, 같은 종류끼리 겹친 박스는 NMS(IoU 0.5)로 지웁니다. 계산 시간은 이 노트북 CPU(저전력 모드)에서 잰 값입니다.
 
 ## 차선 분할 `lane_seg`
 
-입력 | 출력 마스크 | 겹친 그림 순서입니다.
+왼쪽부터 카메라 영상, 모델이 낸 차선 마스크, 둘을 겹친 그림입니다.
 
 ![밤 장면 차선 분할](images/perc_seg_night.png)
 ![맑은 날 커브 차선 분할](images/perc_seg_clear.png)
@@ -78,11 +78,7 @@ seed 35에서 빨간불 앞에 섰다가 초록불에 다시 출발하는 10초 
 
 ## 차선(도로 형상) 추정 `lane_memory`
 
-그림 구성은 다음과 같습니다.
-
-- **왼쪽:** 출력 도로를 카메라에 투영 (초록은 도로 끝, 주황은 중앙선)
-- **가운데:** 모델 입력(차선 마스크, 차량 박스)을 제 IPM으로 조감도에 다시 그린 것 (흰색 차선, 분홍 차량, 회색 카메라 시야). 모델 안의 조감도와 범위가 조금 다릅니다
-- **오른쪽:** 조감도 위 출력
+왼쪽 그림은 모델이 낸 도로를 카메라 영상 위에 다시 그린 것입니다(초록 선이 도로 끝, 주황 선이 중앙선). 가운데 그림은 모델에 들어간 차선 마스크와 차 박스를 IPM으로 위에서 본 지도에 옮긴 것으로, 흰색이 차선, 분홍이 차, 회색이 카메라에 보이는 영역입니다. 오른쪽 그림은 그 지도 위에 모델이 낸 도로를 겹친 것입니다.
 
 ![맑은 날 커브](images/perc_lane_curve.png)
 ![밤, 가까운 트럭이 왼쪽을 가림](images/perc_lane_night.png)
@@ -137,7 +133,7 @@ seed 35에서 빨간불 앞에 섰다가 초록불에 다시 출발하는 10초 
 - YOLO 박스 아래 끝을 바퀴가 땅에 닿은 줄로 보고, 제 `detector.py`의 IPM 계산으로 앞 거리 X와 옆 위치 Y를 구합니다.
 - 아래 끝이 지평선 위인 박스는 땅에 닿은 곳을 알 수 없어서 버립니다.
 - 한 차에 다른 차종 박스가 겹치면 NMS(IoU 0.5)로 하나만 남깁니다.
-- 팀원 README 3장의 표처럼, 박스 아래 끝 1 px 오차가 20 m에서 약 1.2 m, 30 m에서 약 2.6 m의 거리 오차가 됩니다. 먼 차의 거리가 약한 이유입니다.
+- 이 카메라(높이 1.5 m, 아래로 8°)에서는 박스 아래 끝이 1 px만 달라도 20 m에서 약 1.3 m, 30 m에서 약 2.8 m가 바뀝니다. 그래서 먼 차일수록 거리가 덜 정확합니다.
 
 ## ⑥ 신호등
 
@@ -164,13 +160,7 @@ seed 35에서 빨간불 앞에 섰다가 초록불에 다시 출발하는 10초 
 
 ## 조감도 그림
 
-- **왼쪽:** 카메라와 검출 박스
-- **오른쪽 조감도 (내 차 기준, 앞이 위):**
-  - 검은 테두리: 정답 (보임), 연회색: 정답 (안 보임)
-  - 주황 ×: 이번 프레임 측정 (차 뒤 끝)
-  - 초록 점: 이번에 측정으로 갱신된 트랙, 파란 점: 예측만 한 트랙
-  - 연한 채움: 계획 입력 (A*가 막는 차의 띠)
-  - 하늘색: A* 경로, 회색 선: `lane_memory` 도로, 검은 가로선: 보이는 도로 끝
+왼쪽은 카메라 영상과 검출 박스이고, 오른쪽은 내 차를 기준으로 위에서 본 지도입니다(앞이 위쪽). 지도에서 테두리만 있는 사각형이 시뮬레이터의 실제 차 위치로, 카메라에 보이는 차는 검은색, 안 보이는 차는 연회색입니다. 주황 ×는 이번 프레임에 잰 차의 뒤 끝이고, 점은 추적기가 기억하는 차입니다(초록은 이번에 새로 잰 것, 파랑은 예측만 한 것). 연하게 칠한 띠는 A*가 피해야 할 칸으로 쓰는 차 영역이고, 하늘색 선이 A* 경로, 회색 선이 `lane_memory`가 낸 도로, 검은 가로선이 도로가 보이는 끝입니다.
 
 ![조감도: 관광버스 비켜가기](images/world_passing.png)
 
@@ -267,56 +257,76 @@ infer.py는 시뮬레이터가 계산을 기다려 주므로 95 ms의 계산 시
 | 큰 차 옆을 지날 때 옆 여유를 키움 | 옆면 충돌 감소 | 값 하나, 여러 맵 다시 테스트 |
 | 박스 안에서 제 색 분할로 찾은 차 아래 끝을 같이 사용 | 차량 거리 오차 감소 | 연결 코드 수정 |
 | 인식을 별도 스레드에서 실행 | 실시간 지연 감소 | 구조 변경 |
-| onnxruntime-gpu 사용 (채점 서버에 RTX 5070 Ti) | 팀원 README 기준 한 프레임 약 7 ms | requirements 변경, 서버에서 확인 필요 |
+| GPU용 onnxruntime 사용 (채점 서버에 RTX 5070 Ti) | 모델 계산 시간이 크게 줄어 실시간 지연 감소 | requirements 변경, 서버에서 확인 필요 |
 
 ---
 
-# 7. 코드와 실행 방법
+# 7. 실행 방법
 
-이 폴더에는 제가 만든 파일만 넣었습니다. 팀원의 `perception/` 폴더와 `models/`의 detector.onnx, lane_memory.onnx, lane_seg.onnx, manifest.json은 [팀원 저장소](https://github.com/hrabit64/2026-FALL-DAI3008-perceptions)에서 받아 아래 위치에 넣습니다. 팀원 README에 따라 `perception/models.py`는 고치지 않았습니다.
+## 준비
+
+1. 교수님이 준 과제 3 폴더와 과제 1 가상환경(`assignment1\.venv`)이 나란히 있어야 합니다. launch.py가 이 가상환경의 Python으로 실행됩니다.
+2. 이 폴더의 파일을 과제 3 폴더에 그대로 덮어씁니다.
+3. 인식 모델은 [2026-FALL-DAI3008-perceptions](https://github.com/hrabit64/2026-FALL-DAI3008-perceptions)에서 받습니다. `perception/` 폴더와 `models/`의 `detector.onnx`, `lane_memory.onnx`, `lane_seg.onnx`, `manifest.json`을 아래 위치에 넣습니다.
+
+다 넣으면 이렇게 됩니다.
 
 ```
-assignment3/                      교수님이 준 과제 3 폴더
-├── env/                          시뮬레이터 (교수님이 준 그대로)
-├── perception/                   팀원 저장소에서 받기
+assignment1/
+└── .venv/                        과제 1 가상환경
+assignment3/                      과제 3 폴더
+├── env/                          시뮬레이터 (교수님 제공)
+├── perception/                   인식 모델 저장소에서 받기
 ├── models/
-│   ├── detector.onnx             팀원 저장소에서 받기
-│   ├── lane_memory.onnx          팀원 저장소에서 받기
-│   ├── lane_seg.onnx             팀원 저장소에서 받기
-│   ├── manifest.json             팀원 저장소에서 받기
-│   └── 20261124_154034.*         이 폴더 (제 차량 검출 CNN, 주행 코드가 시작할 때 불러옴)
+│   ├── detector.onnx             인식 모델 저장소에서 받기
+│   ├── lane_memory.onnx          인식 모델 저장소에서 받기
+│   ├── lane_seg.onnx             인식 모델 저장소에서 받기
+│   ├── manifest.json             인식 모델 저장소에서 받기
+│   └── 20261124_154034.*         이 폴더
 ├── src/  scripts/  configs/      이 폴더
 └── controller.py  launch.py  run_controller.py  requirements.txt   이 폴더
 ```
 
-| 위치 | 내용 |
-|---|---|
-| src/team_perception.py | 연결 코드 (2장). 이번에 새로 만든 파일 |
-| src/driving.py | 인식 방법을 고르는 스위치 `A3_PERCEPTION` (이 버전의 기본은 `team`) |
-| src/ 나머지 | 추적, A*, 상태 기계, 제어. assignment3와 같습니다 |
-| controller.py, launch.py | TODO 부분과 CONTROLLER 줄만 수정했습니다 |
-| run_controller.py | numpy 계산 스레드를 1개로 정하고 controller.py를 실행합니다 |
-| requirements.txt | numpy, onnxruntime 1.32.0, opencv-python 4.11.0.86. launch.py가 실행할 때 자동으로 설치합니다 |
-| scripts/ | collect.py, train.py, evaluate.py (제 CNN 학습과 평가), infer.py (여러 맵 테스트), video_frames.py (테스트 영상에서 장면 뽑기) |
-| configs/config.yaml | scripts의 설정 |
-| models/ | 제 차량 검출 CNN (20261124_154034.pth) |
+## 실행
 
-실행은 과제 3 폴더에서 합니다(cmd 기준).
+과제 3 폴더에서 명령 프롬프트(cmd)로 실행합니다.
 
 ```
-python launch.py                  합친 버전으로 달리기 (기본, 매번 새 맵)
+python launch.py                  화면을 보면서 달리기 (매번 새 맵, 채점 서버와 같은 방식)
 python launch.py --seed 35        같은 맵을 다시 달리기
-
-set A3_PERCEPTION=ours            제 인식으로 바꾸기 (다시 팀원 인식: set A3_PERCEPTION=team)
-
-..\assignment1\.venv\Scripts\python.exe scripts\infer.py configs\config.yaml --seeds 35,3,13,31 --jobs 4
-                                  여러 맵을 화면 없이 테스트하기 (4장의 맵 4개)
+python launch.py --headless       화면 없이 달리기
 ```
+
+- 처음 실행할 때 requirements.txt의 라이브러리(numpy, onnxruntime, opencv-python)를 자동으로 설치해서 조금 오래 걸립니다.
+- 한 바퀴는 실제 시간으로 2분 정도 걸리고, 창에서 Esc를 누르면 멈춥니다.
+- 끝나면 `output\날짜-시간\result.json`에 결과(lap_time, collision_count, traffic_violations 등)가 저장됩니다. 오류가 나면 같은 폴더의 `participant.log`를 봅니다.
+
+## 여러 맵 한 번에 테스트
+
+```
+..\assignment1\.venv\Scripts\python.exe -m pip install -r requirements.txt
+..\assignment1\.venv\Scripts\python.exe scripts\infer.py configs\config.yaml --seeds 35,3,13,31 --jobs 4
+```
+
+- 첫 줄은 launch.py를 한 번도 실행하지 않았을 때만 필요합니다.
+- `--seeds`는 맵 번호, `--jobs`는 동시에 돌릴 시뮬레이터 수입니다. 노트북에서는 맵 하나에 10분 정도 걸립니다.
+- 결과는 `output\infer\results.json`에 저장됩니다.
+- infer.py는 시뮬레이터가 계산을 기다려 주기 때문에, 실시간인 launch.py보다 결과가 좋게 나옵니다.
+
+## 설정 (필요할 때만)
 
 | 환경 변수 | 기본값 | 뜻 |
 |---|---|---|
-| `A3_PERCEPTION` | team | team = 팀원 모델, ours = 제 색 분할 + 도로 피팅 + CNN |
-| `A3_PERC_EVERY` | 2 | 몇 프레임마다 팀원 모델을 돌릴지 |
-| `PERC_ORT_THREADS` | 4 | 팀원 코드에서 onnxruntime이 쓰는 CPU 스레드 수 |
+| `A3_PERC_EVERY` | 2 | 몇 프레임마다 인식 모델을 돌릴지 |
+| `PERC_ORT_THREADS` | 4 | onnxruntime이 쓰는 CPU 스레드 수 |
 
-infer.py는 시뮬레이터가 계산을 기다려 주는 방식이라 계산 시간이 결과에 영향을 주지 않습니다. 실제 채점과 같은 launch.py는 실제 시간 50 Hz로 돌아가서, 계산이 늦으면 그 사이 영상은 버려지고 마지막 명령이 계속 쓰입니다. README의 그림과 영상은 같은 코드로 맵을 달리면서 중간 결과를 그려서 만들었습니다.
+예: `set PERC_ORT_THREADS=8`을 입력한 뒤 같은 창에서 `python launch.py`를 실행합니다.
+
+## 자주 생기는 문제
+
+| 증상 | 해결 |
+|---|---|
+| `No module named 'onnxruntime'` 또는 `'cv2'` | 위의 pip 명령으로 설치합니다 |
+| `No module named 'perception'`, .onnx 파일이 없다는 오류 | 준비 3번의 인식 모델 파일이 제자리에 있는지 확인합니다 |
+| "먼저 과제 1의 assignment1/.venv 환경을 설치하세요." | `assignment1\.venv`를 만들고, assignment1과 assignment3 폴더를 나란히 둡니다 |
+| 실시간 주행이 많이 느림 | 인식 모델 계산이 노트북 CPU에서 한 번에 약 95 ms라 그렇습니다. 다른 프로그램을 끄고 전원 모드를 확인합니다 |

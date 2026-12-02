@@ -17,7 +17,7 @@ from .road import make_road, to_frenet, from_frenet, USE_MEMORY
 from .detector import NUM_CLASSES, nms
 
 CAM_FROM_HULL = 1.2       # 카메라는 차 가운데보다 1.2m 앞
-# 몇 프레임마다 모델을 돌릴지. 모델은 10~25Hz 로 넣게 만들어져 있어서 2 (= 25Hz)
+# 몇 프레임마다 모델을 돌릴지. 매 프레임 돌리면 계산이 너무 오래 걸려서 2 (= 25Hz)
 EVERY = int(os.environ.get('A3_PERC_EVERY', '2'))
 NAME_TO_CLS = {'delivery_motorcycle': 1, 'sport_motorcycle': 2, 'sedan': 3, 'suv': 4,
                'cargo_truck': 5, 'tour_bus': 6, 'container_trailer': 7}
