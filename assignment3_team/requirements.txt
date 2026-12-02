@@ -1,7 +1,0 @@
-# 자율주행 코드에 필요한 라이브러리를 pip 형식으로 적으세요. launch.py가 실행 전에 설치합니다.
-# 예) opencv-python==4.11.0.86
-#     ultralytics
-#     --extra-index-url https://download.pytorch.org/whl/cu128
-numpy
-onnxruntime==1.32.0        # 팀원이 만든 인식 모델(.onnx)을 돌린다
-opencv-python==4.11.0.86   # 인식 모델의 그림 크기 바꾸기
