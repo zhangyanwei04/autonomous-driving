@@ -1,0 +1,556 @@
+{
+ "tag": "v18_stopfix",
+ "lat": 120.0,
+ "a3": "V18 + stop-line fix",
+ "env": [],
+ "results": [
+  {
+   "seed": 1,
+   "weather": "cloudy",
+   "time": 90.52,
+   "lap_time": 90.52,
+   "progress": 100.0,
+   "lane": 100.0,
+   "collisions": 2,
+   "red": 0,
+   "finished": true,
+   "reason": "finished",
+   "vmean": 38.8,
+   "events": [
+    [
+     "coll",
+     43.04,
+     "track_speed",
+     59.7
+    ],
+    [
+     "coll",
+     76.42,
+     "track_speed",
+     15.0
+    ]
+   ],
+   "ctrl_ms": 244.7,
+   "ctrl_ms_p90": 695.1,
+   "wall": 214.0
+  },
+  {
+   "seed": 2,
+   "weather": "cloudy",
+   "time": 74.94,
+   "lap_time": 74.94,
+   "progress": 100.0,
+   "lane": 100.0,
+   "collisions": 2,
+   "red": 0,
+   "finished": true,
+   "reason": "finished",
+   "vmean": 46.9,
+   "events": [
+    [
+     "coll",
+     37.38,
+     "change_lane",
+     14.8
+    ],
+    [
+     "coll",
+     70.34,
+     "track_speed",
+     34.8
+    ]
+   ],
+   "ctrl_ms": 258.6,
+   "ctrl_ms_p90": 703.0,
+   "wall": 185.2
+  },
+  {
+   "seed": 3,
+   "weather": "night",
+   "time": 97.72,
+   "lap_time": 97.72,
+   "progress": 100.0,
+   "lane": 100.0,
+   "collisions": 0,
+   "red": 0,
+   "finished": true,
+   "reason": "finished",
+   "vmean": 35.9,
+   "events": [],
+   "ctrl_ms": 252.8,
+   "ctrl_ms_p90": 696.6,
+   "wall": 240.5
+  },
+  {
+   "seed": 4,
+   "weather": "clear",
+   "time": 73.74,
+   "lap_time": 73.74,
+   "progress": 100.0,
+   "lane": 100.0,
+   "collisions": 0,
+   "red": 0,
+   "finished": true,
+   "reason": "finished",
+   "vmean": 47.7,
+   "events": [],
+   "ctrl_ms": 262.3,
+   "ctrl_ms_p90": 703.5,
+   "wall": 184.2
+  },
+  {
+   "seed": 5,
+   "weather": "night",
+   "time": 37.72,
+   "lap_time": null,
+   "progress": 47.4,
+   "lane": 46.5,
+   "collisions": 1,
+   "red": 0,
+   "finished": false,
+   "reason": "grass_timeout",
+   "vmean": 43.9,
+   "events": [
+    [
+     "coll",
+     33.28,
+     "track_speed",
+     35.5
+    ]
+   ],
+   "ctrl_ms": 307.0,
+   "ctrl_ms_p90": 723.5,
+   "wall": 111.9
+  },
+  {
+   "seed": 6,
+   "weather": "night",
+   "time": 86.1,
+   "lap_time": 86.10000000000001,
+   "progress": 100.0,
+   "lane": 100.0,
+   "collisions": 2,
+   "red": 0,
+   "finished": true,
+   "reason": "finished",
+   "vmean": 40.9,
+   "events": [
+    [
+     "coll",
+     8.42,
+     "emergency_stop",
+     36.5
+    ],
+    [
+     "coll",
+     49.52,
+     "track_speed",
+     34.4
+    ]
+   ],
+   "ctrl_ms": 246.1,
+   "ctrl_ms_p90": 689.6,
+   "wall": 207.6
+  },
+  {
+   "seed": 7,
+   "weather": "cloudy",
+   "time": 300.0,
+   "lap_time": null,
+   "progress": 80.5,
+   "lane": 80.1,
+   "collisions": 2,
+   "red": 0,
+   "finished": false,
+   "reason": "time_limit",
+   "vmean": 4.4,
+   "events": [
+    [
+     "coll",
+     23.68,
+     "track_speed",
+     35.1
+    ],
+    [
+     "coll",
+     30.32,
+     "follow_leader",
+     7.1
+    ]
+   ],
+   "ctrl_ms": 268.9,
+   "ctrl_ms_p90": 613.6,
+   "wall": 789.7
+  },
+  {
+   "seed": 8,
+   "weather": "cloudy",
+   "time": 71.0,
+   "lap_time": 71.0,
+   "progress": 100.0,
+   "lane": 100.0,
+   "collisions": 1,
+   "red": 0,
+   "finished": true,
+   "reason": "finished",
+   "vmean": 49.2,
+   "events": [
+    [
+     "coll",
+     19.98,
+     "follow_leader",
+     32.9
+    ]
+   ],
+   "ctrl_ms": 266.2,
+   "ctrl_ms_p90": 715.6,
+   "wall": 179.9
+  },
+  {
+   "seed": 9,
+   "weather": "sunset",
+   "time": 64.42,
+   "lap_time": null,
+   "progress": 69.1,
+   "lane": 68.4,
+   "collisions": 2,
+   "red": 0,
+   "finished": false,
+   "reason": "grass_timeout",
+   "vmean": 36.7,
+   "events": [
+    [
+     "coll",
+     52.98,
+     "track_speed",
+     63.3
+    ],
+    [
+     "coll",
+     54.76,
+     "track_speed",
+     40.1
+    ]
+   ],
+   "ctrl_ms": 225.8,
+   "ctrl_ms_p90": 667.4,
+   "wall": 140.1
+  },
+  {
+   "seed": 10,
+   "weather": "clear",
+   "time": 84.8,
+   "lap_time": 84.8,
+   "progress": 100.0,
+   "lane": 99.9,
+   "collisions": 1,
+   "red": 0,
+   "finished": true,
+   "reason": "finished",
+   "vmean": 41.3,
+   "events": [
+    [
+     "coll",
+     59.04,
+     "change_lane",
+     61.7
+    ]
+   ],
+   "ctrl_ms": 274.7,
+   "ctrl_ms_p90": 650.3,
+   "wall": 220.8
+  },
+  {
+   "seed": 11,
+   "weather": "cloudy",
+   "time": 69.54,
+   "lap_time": 69.54,
+   "progress": 100.0,
+   "lane": 100.0,
+   "collisions": 0,
+   "red": 0,
+   "finished": true,
+   "reason": "finished",
+   "vmean": 50.4,
+   "events": [],
+   "ctrl_ms": 275.7,
+   "ctrl_ms_p90": 664.2,
+   "wall": 182.3
+  },
+  {
+   "seed": 12,
+   "weather": "sunset",
+   "time": 67.78,
+   "lap_time": 67.78,
+   "progress": 100.0,
+   "lane": 99.4,
+   "collisions": 1,
+   "red": 0,
+   "finished": true,
+   "reason": "finished",
+   "vmean": 51.7,
+   "events": [
+    [
+     "coll",
+     19.12,
+     "track_speed",
+     43.4
+    ]
+   ],
+   "ctrl_ms": 280.3,
+   "ctrl_ms_p90": 681.0,
+   "wall": 180.6
+  },
+  {
+   "seed": 13,
+   "weather": "cloudy",
+   "time": 85.64,
+   "lap_time": 85.64,
+   "progress": 100.0,
+   "lane": 100.0,
+   "collisions": 2,
+   "red": 0,
+   "finished": true,
+   "reason": "finished",
+   "vmean": 40.9,
+   "events": [
+    [
+     "coll",
+     15.3,
+     "follow_leader",
+     48.3
+    ],
+    [
+     "coll",
+     56.26,
+     "follow_leader",
+     12.4
+    ]
+   ],
+   "ctrl_ms": 294.0,
+   "ctrl_ms_p90": 654.8,
+   "wall": 238.5
+  },
+  {
+   "seed": 14,
+   "weather": "night",
+   "time": 106.2,
+   "lap_time": 106.2,
+   "progress": 100.0,
+   "lane": 100.0,
+   "collisions": 1,
+   "red": 0,
+   "finished": true,
+   "reason": "finished",
+   "vmean": 32.8,
+   "events": [
+    [
+     "coll",
+     84.04,
+     "follow_leader",
+     43.1
+    ]
+   ],
+   "ctrl_ms": 290.9,
+   "ctrl_ms_p90": 637.1,
+   "wall": 297.5
+  },
+  {
+   "seed": 15,
+   "weather": "clear",
+   "time": 77.18,
+   "lap_time": 77.18,
+   "progress": 100.0,
+   "lane": 99.2,
+   "collisions": 2,
+   "red": 0,
+   "finished": true,
+   "reason": "finished",
+   "vmean": 45.1,
+   "events": [
+    [
+     "coll",
+     18.92,
+     "follow_leader",
+     43.8
+    ],
+    [
+     "coll",
+     51.02,
+     "track_speed",
+     44.8
+    ]
+   ],
+   "ctrl_ms": 287.2,
+   "ctrl_ms_p90": 629.9,
+   "wall": 210.6
+  },
+  {
+   "seed": 16,
+   "weather": "cloudy",
+   "time": 85.16,
+   "lap_time": null,
+   "progress": 99.3,
+   "lane": 98.2,
+   "collisions": 1,
+   "red": 0,
+   "finished": false,
+   "reason": "grass_timeout",
+   "vmean": 41.6,
+   "events": [
+    [
+     "coll",
+     79.78,
+     "track_speed",
+     61.8
+    ]
+   ],
+   "ctrl_ms": 281.5,
+   "ctrl_ms_p90": 611.5,
+   "wall": 227.6
+  },
+  {
+   "seed": 17,
+   "weather": "night",
+   "time": 167.18,
+   "lap_time": 167.18,
+   "progress": 100.0,
+   "lane": 100.0,
+   "collisions": 4,
+   "red": 0,
+   "finished": true,
+   "reason": "finished",
+   "vmean": 20.8,
+   "events": [
+    [
+     "coll",
+     1.24,
+     "follow_leader",
+     22.7
+    ],
+    [
+     "coll",
+     26.6,
+     "follow_leader",
+     38.3
+    ],
+    [
+     "coll",
+     31.32,
+     "follow_leader",
+     36.0
+    ],
+    [
+     "coll",
+     141.3,
+     "track_speed",
+     30.0
+    ]
+   ],
+   "ctrl_ms": 265.3,
+   "ctrl_ms_p90": 536.0,
+   "wall": 432.0
+  },
+  {
+   "seed": 18,
+   "weather": "sunset",
+   "time": 80.56,
+   "lap_time": 80.56,
+   "progress": 100.0,
+   "lane": 100.0,
+   "collisions": 3,
+   "red": 0,
+   "finished": true,
+   "reason": "finished",
+   "vmean": 43.1,
+   "events": [
+    [
+     "coll",
+     18.44,
+     "follow_leader",
+     49.2
+    ],
+    [
+     "coll",
+     37.06,
+     "track_speed",
+     5.7
+    ],
+    [
+     "coll",
+     76.74,
+     "emergency_stop",
+     31.3
+    ]
+   ],
+   "ctrl_ms": 272.2,
+   "ctrl_ms_p90": 547.4,
+   "wall": 206.9
+  },
+  {
+   "seed": 19,
+   "weather": "sunset",
+   "time": 79.52,
+   "lap_time": 79.52,
+   "progress": 100.0,
+   "lane": 99.7,
+   "collisions": 0,
+   "red": 0,
+   "finished": true,
+   "reason": "finished",
+   "vmean": 44.2,
+   "events": [],
+   "ctrl_ms": 270.4,
+   "ctrl_ms_p90": 543.4,
+   "wall": 202.8
+  },
+  {
+   "seed": 20,
+   "weather": "clear",
+   "time": 80.32,
+   "lap_time": 80.32000000000001,
+   "progress": 100.0,
+   "lane": 100.0,
+   "collisions": 5,
+   "red": 0,
+   "finished": true,
+   "reason": "finished",
+   "vmean": 43.3,
+   "events": [
+    [
+     "coll",
+     16.18,
+     "track_speed",
+     64.8
+    ],
+    [
+     "coll",
+     20.48,
+     "track_speed",
+     64.7
+    ],
+    [
+     "coll",
+     24.26,
+     "track_speed",
+     59.2
+    ],
+    [
+     "coll",
+     31.64,
+     "emergency_stop",
+     31.1
+    ],
+    [
+     "coll",
+     40.46,
+     "follow_leader",
+     39.9
+    ]
+   ],
+   "ctrl_ms": 266.3,
+   "ctrl_ms_p90": 531.2,
+   "wall": 202.0
+  }
+ ]
+}

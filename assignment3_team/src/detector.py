@@ -43,6 +43,9 @@ CLASS_COLORS = [None, (60, 170, 110), (220, 60, 45), (65, 125, 195), (205, 210, 
 
 # 오토바이는 바퀴가 몸통 가운데 한 줄에 있어서, 땅에 닿은 점 = 몸통 가운데
 BIKE_CENTER = os.environ.get('A3_BIKE_CENTER', '1') == '1'
+FAST_CONV = os.environ.get('A3_FAST_CONV', '1') == '1'        # 같은 합성곱을 im2col + 행렬 곱으로 (결과 같음, 더 빠름)
+NIGHT_SIZE = os.environ.get('A3_NIGHT_SIZE', '1') == '1'      # 밤에 땅 거리가 크기 거리보다 많이 멀면 크기 거리 쓰기
+NIGHT_RATIO = float(os.environ.get('A3_NIGHT_RATIO', '1.3'))
 CROP = 32          # CNN 입력 크기
 CONTEXT = 0.12     # 박스 주변도 조금 같이 자른다
 NUM_GEO = 6 + 4    # 박스 모양/거리 특징 6개 + 날씨 4개
@@ -320,6 +323,23 @@ def maxpool2(x):
     return x.reshape(n, c, h // 2, 2, w // 2, 2).max(axis=(3, 5))
 
 
+def conv3x3_last(x, w2, b):
+    """같은 3x3 합성곱을 빠르게: x 는 (N, H, W, C) (채널을 맨 뒤에 둔다).
+    9 칸을 옆으로 이어 붙여 (N*H*W, 9C) 행렬을 만들고 행렬 곱 한 번으로 계산한다 (im2col).
+    w2 = 가중치를 (9C, O) 로 펴 둔 것"""
+    n, h, w, c = x.shape
+    xp = np.pad(x, ((0, 0), (1, 1), (1, 1), (0, 0)))
+    cols = np.concatenate([xp[:, i:i + h, j:j + w, :] for i in range(3) for j in range(3)], axis=3)
+    out = cols.reshape(n * h * w, 9 * c) @ w2 + b
+    return out.reshape(n, h, w, -1)
+
+
+def maxpool2_last(x):
+    """2x2 최대 풀링 (채널이 맨 뒤)"""
+    n, h, w, c = x.shape
+    return x.reshape(n, h // 2, 2, w // 2, 2, c).max(axis=(2, 4))
+
+
 class TinyCNN:
     """conv(3->16) pool conv(16->32) pool conv(32->64) pool -> FC -> 분류 / 박스 보정
     torch 로 학습한 가중치를 numpy 로 계산한다"""
@@ -327,14 +347,27 @@ class TinyCNN:
     def __init__(self, path):
         payload = load_pth(path)
         weights = payload.get('state_dict', payload)      # 과제 2 형식이면 그 안의 state_dict
-        self.p = {k: np.asarray(v, np.float32) for k, v in weights.items()}
+        self.p = {k: np.array(v, np.float32) for k, v in weights.items()}
+        for v in self.p.values():
+            # 학습하다 0 에 아주 가까워진 가중치 (1e-38 아래 '비정규 수') 는 CPU 가 아주 느리게 계산한다
+            # 결과에는 전혀 영향이 없으니 0 으로 바꾼다
+            v[np.abs(v) < 1e-20] = 0.0
         self.path = path
+        # 빠른 계산용: 합성곱 가중치 (O, C, 3, 3) -> (3, 3, C, O) -> (9C, O)
+        self.w2 = {k: np.ascontiguousarray(self.p[k + '.weight'].transpose(2, 3, 1, 0).reshape(-1, self.p[k + '.weight'].shape[0]))
+                   for k in ('c1', 'c2', 'c3')}
 
     def forward(self, x, geo):
         p = self.p
-        x = maxpool2(np.maximum(conv3x3(x, p['c1.weight'], p['c1.bias']), 0))
-        x = maxpool2(np.maximum(conv3x3(x, p['c2.weight'], p['c2.bias']), 0))
-        x = maxpool2(np.maximum(conv3x3(x, p['c3.weight'], p['c3.bias']), 0))
+        if FAST_CONV:
+            x = np.ascontiguousarray(x.transpose(0, 2, 3, 1))           # (N, C, H, W) -> (N, H, W, C)
+            for k in ('c1', 'c2', 'c3'):
+                x = maxpool2_last(np.maximum(conv3x3_last(x, self.w2[k], p[k + '.bias']), 0))
+            x = x.transpose(0, 3, 1, 2)                                 # 학습 때와 같은 순서로 펴기
+        else:
+            x = maxpool2(np.maximum(conv3x3(x, p['c1.weight'], p['c1.bias']), 0))
+            x = maxpool2(np.maximum(conv3x3(x, p['c2.weight'], p['c2.bias']), 0))
+            x = maxpool2(np.maximum(conv3x3(x, p['c3.weight'], p['c3.bias']), 0))
         f = np.concatenate([x.reshape(len(x), -1), geo], 1)
         f = np.maximum(f @ p['fc.weight'].T + p['fc.bias'], 0)
         logits = f @ p['cls.weight'].T + p['cls.bias']
@@ -417,14 +450,22 @@ class ObjectDetector:
         x_ground = ground_x_at(v1)                     # 박스 바닥이 땅에 닿는 곳 = 뒤 범퍼 근처
         w_px = max(u1 - u0, 1.0)
         x_size = FOCAL * cw / w_px                     # Z = f * W / w (크기로 거리)
+        night_fix = False
         if v1 >= H - 1.5:
             x = min(x_ground, x_size)                  # 바닥이 화면 밖이면 땅 거리는 못 믿는다
+        elif NIGHT_SIZE and self.weather == 'night' and x_ground > NIGHT_RATIO * x_size:
+            # 밤에는 차 아래쪽(바퀴, 그림자)이 어두워서 도로 색으로 나눠질 때가 있다
+            # -> 박스 바닥이 실제보다 위라서 땅 거리가 너무 멀게 나온다 -> 크기로 잰 거리를 쓴다
+            x = x_size
+            night_fix = True
         else:
             x = x_ground
         det['X'] = float(x)                            # 차 뒤 끝까지 앞 거리 (m)
         # 옆 위치: 열마다 땅에 닿은 점을 땅 위로 내려서 왼쪽/오른쪽 끝을 잰다
         bots = np.minimum(det['bots'], H - 1)
         gy = (det['cols'] + 0.5 - 160.0) * GROUND_K[bots]
+        if night_fix:
+            gy = (det['cols'] + 0.5 - 160.0) * x / FOCAL     # 바닥 점을 못 믿으니 고친 거리로 잰다
         y0, y1 = float(gy.min()), float(gy.max())
         # 보이는 쪽 바퀴만 닿았을 수 있다 -> 차 폭만큼 카메라에서 먼 쪽으로 넓힌다
         if bike and BIKE_CENTER:

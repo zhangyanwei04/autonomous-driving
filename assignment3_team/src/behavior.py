@@ -6,7 +6,7 @@
 import math
 import os
 from .camera import FRONT_FROM_CAM
-from .planner import V_CRUISE, A_BRAKE
+from .planner import V_CRUISE
 
 SIGNAL_RANGE = 70.0    # 이것보다 먼 신호등은 무시 (m)
 THETA2 = 0.12          # 차 따라가기 식 계수
@@ -16,6 +16,15 @@ FOLLOW_STOP_GAP = 4.0  # 이 거리면 완전히 선다 (m)
 MATCH_LEAD = os.environ.get('A3_MATCH_LEAD', '1') == '1'
 CURVE_GAP = os.environ.get('A3_CURVE_GAP', '0') == '1'   # 급커브에서 앞차 간격 더 두기 (끔)
 CURVE_GAP_EXTRA = 5.0                                     # 더 두는 간격 (m)
+# 정지선 앞에서 설 때 감속도 (m/s^2). 어차피 서서 기다려야 하니까 일찍, 부드럽게 줄여도 손해가 적다
+A_STOP = float(os.environ.get('A3_A_STOP', '10.0'))
+# 반응 시간 (초): 그림을 받고 계산해서 명령이 실제로 먹기까지 걸리는 시간 (실시간에서 약 0.05~0.1초)
+# 그동안은 지금 속도로 간다고 보고, 남은 거리에서 v * REACT 를 뺀다
+REACT = float(os.environ.get('A3_REACT', '0.1'))
+# 정지선 앞에 다 선 뒤에 조금이라도 다시 가면, 명령이 늦게 먹어서 선을 넘을 때가 있었다
+# 그래서 다 섰으면 속도를 0 으로 두고, 정지선보다 조금 앞에 서게 한다
+STOP_HOLD = os.environ.get('A3_STOP_HOLD', '1') == '1'
+STOP_MARGIN = float(os.environ.get('A3_STOP_MARGIN', '0.5'))   # 정지선보다 이만큼 앞에 선다 (m)
 
 
 def follow_speed(gap, lead_vel=0.0):
@@ -141,14 +150,17 @@ class BehaviorFSM:
         if aff['pass_speed'] is not None:
             cands.append(('change_lane', min(aff['pass_speed'], aff['cruise_speed'])))
         if aff['lead_gap'] is not None and aff['lead_gap'] < FOLLOW_RANGE:
-            gap = aff['lead_gap']
+            gap = aff['lead_gap'] - v * REACT
             if CURVE_GAP and sharp:
                 gap -= CURVE_GAP_EXTRA            # 급커브에서는 앞차와 더 떨어진다
             cands.append(('follow_leader', min(follow_speed(gap, aff['lead_speed']), aff['cruise_speed'])))
         if aff['red_light']:
             stop_dist = max(aff['stop_dist'], 0.0)
             name = 'stop' if v < 0.3 and stop_dist < 1.0 else 'decelerate_to_stop'
-            cands.append((name, math.sqrt(2 * A_BRAKE * stop_dist)))
+            if STOP_HOLD and name == 'stop':
+                cands.append((name, 0.0))
+            else:
+                cands.append((name, math.sqrt(2 * A_STOP * max(stop_dist - STOP_MARGIN - v * REACT, 0.0))))
         if aff['hazard_speed'] is not None:
             cands.append(('emergency_stop', aff['hazard_speed']))
         self.state, speed = min(cands, key=lambda c: (round(c[1], 3), self.PRIORITY[c[0]]))

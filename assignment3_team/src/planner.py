@@ -10,18 +10,20 @@ import numpy as np
 from .camera import FRONT_FROM_CAM, REAR_FROM_CAM, CAR_HALF_W
 from .detector import CLASSES
 
-V_CRUISE = float(os.environ.get('A3_V_CRUISE', '12.0'))  # 기본 속도 (m/s), 약 43 km/h
+V_CRUISE = float(os.environ.get('A3_V_CRUISE', '18.0'))  # 기본 속도 (m/s), 약 65 km/h
 CAR_SPEED = 1.67      # 자동차 장애물 속도 (6 km/h)
 BIKE_SPEED = 3.4      # 오토바이 처음 추정 속도
 # 옆으로 비켜갈 때 여유 (m). 너무 크면 좁은 도로에서 추월을 못 한다
 LAT_MARGIN = float(os.environ.get('A3_LAT_MARGIN', '0.6'))
 EDGE_MARGIN = float(os.environ.get('A3_EDGE_MARGIN', '0.45'))   # 차 옆면과 도로 끝 사이 여유 (m)
 LON_MARGIN = float(os.environ.get('A3_LON_MARGIN', '1.2'))   # 앞뒤 여유 (m)
-A_LAT = float(os.environ.get('A3_A_LAT', '3.0'))   # 커브에서 옆 가속도 한계 (m/s^2). v = sqrt(A_LAT / 곡률)
+# 커브에서 옆 가속도 한계 (m/s^2). v = sqrt(A_LAT / 곡률)
+# 바퀴가 헛돌거나 잠기지 않으면 옆으로 미끄러지지 않았다 (driving.py 의 TC 가 그걸 막는다) -> 크게 잡는다
+A_LAT = float(os.environ.get('A3_A_LAT', '8.0'))
 R_TURN = 8.2          # 핸들 끝까지 돌렸을 때 실제로 도는 반지름 (m)
 # 이 차는 실제로 아주 세게 선다 (재 보니 약 70 m/s^2). 인식이 틀릴 때를 생각해서 훨씬 작게 잡는다
-A_BRAKE = float(os.environ.get('A3_A_BRAKE', '8.0'))   # 브레이크 감속도 (앞차, 정지선)
-A_PLAN = float(os.environ.get('A3_A_PLAN', '6.0'))     # 커브나 안 보이는 곳 앞에서 미리 줄일 때 감속도
+A_BRAKE = float(os.environ.get('A3_A_BRAKE', '15.0'))   # 브레이크 감속도 (앞차)
+A_PLAN = float(os.environ.get('A3_A_PLAN', '10.0'))     # 커브나 안 보이는 곳 앞에서 미리 줄일 때 감속도
 # 아래는 비교 실험용 스위치 (환경 변수). 맵 여러 개로 비교해서 좋은 쪽을 기본값으로 둔다
 CURVE_CENTER = os.environ.get('A3_CURVE_CENTER', '0') == '1'    # 급커브에서 도로 가운데 쪽으로 (끔)
 NO_PASS_CURVE = os.environ.get('A3_NO_PASS_CURVE', '0') == '1'  # 급커브에서 추월 금지 (끔)

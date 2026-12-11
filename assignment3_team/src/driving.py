@@ -28,7 +28,7 @@ from .road import RoadTracker, to_frenet, from_frenet
 from .detector import ObjectDetector, detect_signal
 from .planner import (Tracker, plan_path, V_CRUISE, CAR_SPEED, A_LAT, A_BRAKE, A_PLAN, R_TURN,
                       LAT_MARGIN, EDGE_MARGIN)
-from .behavior import SignalFSM, BehaviorFSM, follow_speed, FOLLOW_STOP_GAP, MATCH_LEAD
+from .behavior import SignalFSM, BehaviorFSM, follow_speed, FOLLOW_STOP_GAP, MATCH_LEAD, REACT
 from .team_perception import TeamPerception
 
 _now = time.monotonic
@@ -42,6 +42,8 @@ LATERAL = os.environ.get('A3_LATERAL', 'stanley')
 STANLEY_K = float(os.environ.get('A3_STANLEY_K', '1.5'))       # 옆 거리 오차 게인
 STANLEY_V_SOFT = 1.0                                            # 느릴 때 값이 너무 커지지 않게
 STANLEY_D = float(os.environ.get('A3_STANLEY_D', '0.3'))       # 핸들 흔들림 줄이기 (damping)
+STAN_TH = float(os.environ.get('A3_STAN_TH', '0.25'))          # 빠를 때 방향 오차를 고치는 시간 (초, 0 = 안 씀)
+STAN_PREV = float(os.environ.get('A3_STAN_PREV', '0.1'))       # 길 곡률을 이만큼(초) 앞에서 본다
 PASS_GAP = os.environ.get('A3_PASS_GAP', '0') == '1'          # 비켜가는 중 앞차에 다가가는 속도 제한 (끔)
 BEV_LATERAL = os.environ.get('A3_BEV_LATERAL', '1') == '1'    # 다른 차 옆 위치를 지도에서 바로 재기
 # 비켜갈 길이 없으면 더 느린 속도로도 계획해 본다 (되는 것 중 제일 빠른 것)
@@ -55,6 +57,27 @@ CURVE_MARGIN = os.environ.get('A3_CURVE_MARGIN', '0') == '1'  # 급커브에서 
 AEB_LANE = os.environ.get('A3_AEB_LANE', '1') == '1'          # 긴급 제동: 자동차는 자기 차선 가운데에 있다고 보기
 EDGE_GUARD_MARGIN = 0.15   # 차 옆면과 풀 사이에 남길 여유 (m)
 EDGE_GUARD_GAIN = 40.0     # 1m 넘어갈 때마다 핸들 몇 도 꺾을지
+# 보이는 도로 길이로 속도 제한할 때 쓰는 감속도 (m/s^2). v = sqrt(2 A_SEE (보이는 길이 - 여유)) + 1
+A_SEE = float(os.environ.get('A3_A_SEE', '8.0'))
+# 커브에서 세게 밟거나 세게 서면 바퀴가 미끄러져서 핸들이 안 먹는다 (타이어 힘에는 한계가 있다)
+# -> 옆 가속도가 클수록 속도 명령을 지금 속도 가까이로만 바꾼다
+TC = os.environ.get('A3_TC', '1') == '1'
+TC_DV = float(os.environ.get('A3_TC_DV', '4.0'))       # 커브에서 지금 속도와 명령의 차이 한계 (km/h)
+TC_ALAT = float(os.environ.get('A3_TC_ALAT', '15.0'))  # 옆 가속도가 이만큼이면 위 한계를 다 쓴다 (m/s^2)
+ALIGN = os.environ.get('A3_ALIGN', '1') == '1'          # 비켜갈 길이 없으면 앞차 바로 뒤로 옮기기
+OFFROAD_GO = os.environ.get('A3_OFFROAD_GO', '1') == '1'  # 풀 위에서는 멈추지 않고 도로로 돌아가기
+# 바퀴 하나라도 도로 밖이면 '도로 밖' 이고, 5초 계속이면 실격이다
+# -> 도로 모델로 네 바퀴 위치를 재서, 나갔으면 서 있지 말고 도로 안으로 들어간다
+EDGE_BACK = os.environ.get('A3_EDGE_BACK', '1') == '1'
+EDGE_BACK_V = float(os.environ.get('A3_EDGE_BACK_V', '3.0'))   # 이때 최소 속도 (m/s)
+WHEEL_HALF = 1.1           # 왼쪽/오른쪽 바퀴가 차 가운데에서 떨어진 거리 (m)
+NOROAD_V = float(os.environ.get('A3_NOROAD_V', '3.0'))         # 도로를 놓쳤을 때 도로로 돌아가는 속도 (m/s)
+# 명령이 늦게 먹는 만큼 미리 계산하기: 시뮬레이터는 계산을 기다리지 않아서, 그림을 받고 계산하는 동안에도 차는 간다.
+# 늦게 먹는 조향으로 Stanley 를 그대로 쓰면 빠를 때 차가 좌우로 점점 크게 흔들렸다.
+# -> 자전거 모델(L5)로 명령이 먹을 때쯤의 내 위치를 계산하고, 그 위치에서 Stanley 를 계산한다
+PRED = float(os.environ.get('A3_PRED', '2.5'))         # 앞을 볼 시간 = 프레임 간격(계산 시간)의 몇 배 (0 = 안 씀)
+PRED_MAX = float(os.environ.get('A3_PRED_MAX', '0.25'))   # 최대 (초)
+STEER_RATE = 1.5 / MAX_WHEEL * 30.0                    # 앞바퀴가 돌아가는 최대 빠르기 (명령 단위 도/초, 끝까지 약 0.27초)
 
 
 def steer_to(tx, ty):
@@ -65,14 +88,41 @@ def steer_to(tx, ty):
     return float(np.clip(wheel / MAX_WHEEL * 30.0, -30.0, 30.0)), kappa
 
 
-def stanley_steer(road, s_car, path, v, prev_delta):
+def predict_pose(v, steer_now, steer_cmd, T):
+    """자전거 모델 (L5) 로 T 초 뒤 카메라 위치 계산.
+    뒷바퀴 축이 차 방향으로 움직이고, 방향은 v tan(앞바퀴 각) / 축간거리 만큼 바뀐다.
+    앞바퀴는 지금 각도에서 지난번에 보낸 명령 쪽으로 STEER_RATE 빠르기로 돌아간다.
+    반환 (x 앞, y 오른쪽, a 오른쪽으로 돈 각도) - 지금 카메라 기준"""
+    n = max(1, int(math.ceil(T / 0.02)))
+    h = T / n
+    rx, ry, a = -REAR_AXLE_BACK, 0.0, 0.0
+    st = steer_now
+    for _ in range(n):
+        st += float(np.clip(steer_cmd - st, -STEER_RATE * h, STEER_RATE * h))
+        da = v * math.tan(st / 30.0 * MAX_WHEEL) / WHEELBASE * h
+        rx += v * h * math.cos(a + da / 2)
+        ry += v * h * math.sin(a + da / 2)
+        a += da
+    return rx + REAR_AXLE_BACK * math.cos(a), ry + REAR_AXLE_BACK * math.sin(a), a
+
+
+def stanley_steer(road, s_car, path, v, prev_delta, pose=None):
     """Stanley 제어 (L5): delta = psi + atan(k d / (v + v_soft))
     psi: 길 방향 - 내 방향, d: 앞바퀴 축에서 길까지 옆 거리.
     핸들이 덜 흔들리게 지난 조향과 섞는다 (damping).
+    pose: 명령이 먹을 때쯤의 내 위치 (predict_pose). 주면 그 위치에서 계산한다
     반환 (조향 명령 -30~30, 조향각 rad)"""
     n = min(len(path), 15)
     idx = np.arange(n, dtype=float)
     X, Y = from_frenet(road, s_car + idx, path[:n])          # 길 위의 점들 (카메라 기준)
+    shift = 0.0
+    if pose is not None:
+        # 길 위 점들을 미리 계산한 내 위치 기준으로 옮긴다 (평행 이동 + 회전)
+        px, py, pa = pose
+        c, s = math.cos(pa), math.sin(pa)
+        dx, dy = X - px, Y - py
+        X, Y = c * dx + s * dy, -s * dx + c * dy
+        shift = px
     fx = WHEELBASE - REAR_AXLE_BACK                             # 앞바퀴 축 위치
     k = int(np.argmin((X - fx) ** 2 + Y ** 2))
     k2 = min(max(k, 1), n - 1)
@@ -82,6 +132,16 @@ def stanley_steer(road, s_car, path, v, prev_delta):
     psi = math.atan2(ty, tx)                                    # 오른쪽 +
     d = (X[k] - fx) * (-ty) + Y[k] * tx                         # 길이 내 오른쪽이면 +
     delta_sc = psi + math.atan(STANLEY_K * d / (v + STANLEY_V_SOFT))
+    if STAN_TH > 0 and n >= 6:
+        # 빠를 때: 길이 휘는 만큼은 미리 꺾고 (곡률 앞먹임), 방향 오차는 천천히 (STAN_TH 초에 걸쳐) 고친다
+        # 빠를수록 방향 오차에 너무 세게 반응하면 차가 좌우로 흔들린다
+        j = int(np.clip(round(fx + shift + v * STAN_PREV), 2, n - 3))
+        h1 = math.atan2(Y[j] - Y[j - 2], X[j] - X[j - 2])
+        h2 = math.atan2(Y[j + 2] - Y[j], X[j + 2] - X[j])
+        kap = ((h2 - h1 + math.pi) % (2 * math.pi) - math.pi) / 2.0
+        ff = math.atan(WHEELBASE * kap)
+        g = min(1.0, WHEELBASE / (max(v, 0.1) * STAN_TH))
+        delta_sc = ff + g * (psi - ff) + math.atan(STANLEY_K * d / (v + STANLEY_V_SOFT))
     delta = delta_sc - STANLEY_D * (delta_sc - prev_delta)
     delta = float(np.clip(delta, -MAX_WHEEL, MAX_WHEEL))
     return delta / MAX_WHEEL * 30.0, delta
@@ -106,6 +166,7 @@ class Driver:
         self.lock_t = 0.0           # 핸들 끝까지 꺾고 있던 시간
         self.delta = 0.0            # 지난 조향각 (rad)
         self.dt = 0.02
+        self.dt_f = 0.02            # 프레임 간격 평균 (초)
         self.path = None
         self.dets = []              # 지금 쓰는 차 검출 (긴급 제동에 쓴다)
         self.dets_new = []          # 이번 프레임에 새로 찾은 차 (기억하기에 쓴다)
@@ -118,6 +179,8 @@ class Driver:
         self.debug = {}
         self.caps = {}              # 속도 제한 값들 (디버그용)
         self.sharp = False          # 15m 안에 급커브가 있나
+        self.wheel_out = None       # 바퀴가 도로 끝 밖으로 나간 거리 (m, + 면 나감)
+        self.out_t = 0.0            # 바퀴가 도로 밖에 있던 시간
 
     # ---------------- 한 프레임 ----------------
     def step(self, rgb, speed_kmh, steering_deg, metrics=None):
@@ -125,6 +188,7 @@ class Driver:
         dt = 0.02 if self.last_time is None else min(max(now - self.last_time, 0.005), 0.1)
         self.last_time = now
         self.dt = dt
+        self.dt_f = 0.8 * self.dt_f + 0.2 * dt      # 프레임 간격 평균 (= 한 번 계산하는 데 걸리는 시간)
         v = max(speed_kmh, 0.0) / 3.6
 
         w = self.seg.update_weather(rgb)
@@ -155,6 +219,9 @@ class Driver:
             k = int(np.argmin(road['X'] ** 2 + road['Y'] ** 2))
             aff['d_center'] = q_car                                         # 중앙선까지 거리 (오른쪽 +)
             aff['psi'] = math.atan2(road['ty'][k], road['tx'][k])           # 도로 방향 - 내 방향 (rad)
+            fx = WHEELBASE - REAR_AXLE_BACK
+            qw = [to_frenet(road, x, y)[1] for x in (fx, -REAR_AXLE_BACK) for y in (-WHEEL_HALF, WHEEL_HALF)]
+            self.wheel_out = max(abs(q) for q in qw) - hw                   # 네 바퀴 중 제일 바깥 바퀴
             self.tracker.update(self.dets_new, s_car, hw, lambda X, Y: to_frenet(road, X, Y),
                                 self.roads.lateral_of if BEV_LATERAL else None)
             kap = np.interp(s_car + np.arange(46.0), road['S'], road['kappa'])
@@ -182,7 +249,7 @@ class Driver:
                         path, s_free, lead = p2, f2, None
                         break
             self.following = lead is not None
-            if lead is not None and lead['s'] - self.tracker.odo < 25.0 and not lead['bike']:
+            if ALIGN and lead is not None and lead['s'] - self.tracker.odo < 25.0 and not lead['bike']:
                 # 비켜갈 길이 없으면 앞차 바로 뒤(같은 차선 가운데)에 선다
                 k = np.arange(len(path))
                 qmax = hw - CAR_HALF_W - EDGE_MARGIN
@@ -196,7 +263,11 @@ class Driver:
             tx, ty = from_frenet(road, s_car + ld, qt)
             steer, kappa = steer_to(float(tx), float(ty))
             if LATERAL == 'stanley':
-                steer, _ = stanley_steer(road, s_car, path, v, self.delta)
+                pose = None
+                if PRED > 0:
+                    # 지금 보낸 명령은 계산 시간만큼 뒤에 먹는다 -> 그때의 내 위치에서 계산
+                    pose = predict_pose(v, steering_deg, self.last_steer, min(PRED * self.dt_f, PRED_MAX))
+                steer, _ = stanley_steer(road, s_car, path, v, self.delta, pose)
             # 달리는 속도: 커브에서는 옆 가속도 A_LAT 를 넘지 않게, 안 보이는 곳 앞에서는 설 수 있게
             v_pp = math.sqrt(A_LAT / max(abs(kappa), 1e-3))       # 지금 도는 원
             v_cr = min(V_CRUISE, v_pp)
@@ -205,9 +276,10 @@ class Driver:
             v_ahead = 99.0
             ahead = (road['S'] > s_car + 1.0) & (road['S'] < s_car + 30.0)
             if ahead.any():
+                # 앞쪽 곡률마다 그 점에서 낼 수 있는 속도까지 A_PLAN 으로 줄일 수 있게 (반응 시간 동안 가는 거리는 뺀다)
                 d = road['S'][ahead] - s_car
                 vk = np.sqrt(A_LAT / np.maximum(np.abs(road['kappa'][ahead]), 1e-3))
-                v_ahead = float(np.min(np.sqrt(vk ** 2 + 2 * A_PLAN * np.maximum(d - 2.0, 0))))
+                v_ahead = float(np.min(np.sqrt(vk ** 2 + 2 * A_PLAN * np.maximum(d - 2.0 - v * REACT, 0))))
                 v_cr = min(v_cr, v_ahead)
             de = road['data_end']
             if SEE_CARS:
@@ -216,7 +288,7 @@ class Driver:
                     rel = t['s'] - self.tracker.odo
                     if t['hits'] >= 5 and abs(t['q']) < hw and rel > de:
                         de = max(de, min(rel + t['L'], 45.0))
-            v_see = math.sqrt(2 * A_PLAN * max(de - 2.0, 0.0)) + 1.0     # 보이는 곳 안에서 설 수 있게
+            v_see = math.sqrt(2 * A_SEE * max(de - 2.0 - v * REACT, 0.0)) + 1.0      # 보이는 곳 안에서 설 수 있게
             v_cr = min(v_cr, v_see)
             aff['cruise_speed'] = v_cr
             self.caps = dict(pp=round(v_pp, 2), ahead=round(v_ahead, 2), see=round(v_see, 2))
@@ -225,12 +297,13 @@ class Driver:
             if lead is not None:          # 비켜갈 길이 없어서 내 길을 막는 차 = 앞차
                 aff['lead_gap'] = lead['s'] - self.tracker.odo - FRONT_FROM_CAM
                 aff['lead_speed'] = lead['vel'] * (0.8 if lead['bike'] else 1.0)   # 오토바이는 더 느려질 수 있다
-            aff['hazard_speed'] = self.emergency_brake(road, s_car, path)
+            aff['hazard_speed'] = self.emergency_brake(road, s_car, path, v)
             self.debug = dict(q=round(q_car, 2), qt=round(qt, 2), free=s_free, ntr=len(self.tracker.tracks),
                               de=round(road['data_end'], 1), w=round(self.roads.width_est, 2))
         else:
             steer, aff['cruise_speed'] = self.no_road_steer()
             self.path = None
+            self.wheel_out = None
             self.debug = dict(noroad=self.roads.lost, steer=round(steer, 1))
             if NOROAD_AEB:
                 # 도로를 놓쳐도 바로 앞 차에는 박지 않게 속도를 줄인다
@@ -245,15 +318,17 @@ class Driver:
         if EDGE_GUARD and self.roads.bev is not None:
             steer = self.edge_guard(self.roads.bev, steer, v)
         # 차 바로 앞 땅이 거의 풀이면 길 밖으로 나가는 중 -> 제일 가까운 도로로 돌아간다
-        # (5초 연속 도로 밖이면 실격)
         front = lab[-10:, 130:190]
         self.off_road = self.off_road + dt if (front == 2).mean() > 0.6 else 0.0
         if RECOVERY and self.off_road > 0.2:
             steer, v_back = self.no_road_steer()
             aff['cruise_speed'] = min(aff['cruise_speed'], v_back)
             aff['d_center'] = None
+        # 바퀴가 도로 끝 밖에 있던 시간 
+        out = (self.wheel_out is not None and self.wheel_out > -0.05) or self.off_road > 0.2
+        self.out_t = self.out_t + dt if out else 0.0
         self.affordances = aff
-        # ---- 행동 고르기: 상태 기계 (L8 behavior planning) ----
+        # ---- 행동 고르기: 상태 기계  ----
         self.lim, v_des = self.behavior.step(aff, v, self.sharp)
         # 5초 동안 서 있으면 실격이라서, 신호 기다리는 게 아니면 조금씩 움직인다
         self.stopped = self.stopped + dt if speed_kmh < 1.0 else 0.0
@@ -265,12 +340,32 @@ class Driver:
                 and aff['lead_gap'] is not None and aff['lead_gap'] > (1.0 if CREEP2 else 3.0)):
             # CREEP2: 앞차보다 느리게 움직이면서 앞차 차선으로 들어간다
             v_des = max(v_des, min(1.2, 0.8 * aff['lead_speed']) if CREEP2 else 1.2)
+        if (OFFROAD_GO and self.off_road > 0.2 and self.lim not in ('decelerate_to_stop', 'stop')
+                and (aff['hazard_speed'] is None or aff['hazard_speed'] > 0.5)):
+            # 풀 위에 5초 있으면 실격 -> 앞차 때문에 서야 해도 풀 위에서는 천천히 도로로 돌아간다
+            v_des = max(v_des, 1.5)
+        if EDGE_BACK and self.out_t > 0.3 and self.lim not in ('decelerate_to_stop', 'stop'):
+            # 바퀴가 도로 밖이면 서 있지 말고 도로 안으로 들어간다 
+            gap = aff['lead_gap']
+            touching = ((aff['hazard_speed'] is not None and aff['hazard_speed'] <= 0.0)
+                        or (gap is not None and gap <= 1.5))
+            if not touching:
+                v_des = max(v_des, 1.2 if gap is not None and gap < 6.0 else EDGE_BACK_V)
+            elif self.out_t > 1.5:
+                v_des = max(v_des, 0.8)      # 앞차에 거의 붙어 있어도 실격(5초)보다는 조금씩 움직이는 게 낫다
+        if TC and self.lim != 'emergency_stop':
+            # 지금 옆 가속도 = v^2 / 도는 반지름 (자전거 모델)
+            wheel = max(abs(steer), abs(steering_deg)) / 30.0 * MAX_WHEEL
+            a_lat = v * v * math.tan(wheel) / WHEELBASE
+            use = a_lat / TC_ALAT
+            band = (15.0 - (15.0 - TC_DV) * min(use, 1.0)) / 3.6     # m/s 
+            v_des = min(max(v_des, v - band), v + band)
         self.last_steer = steer
-        self.delta = steer / 30.0 * MAX_WHEEL      # 실제로 보낸 조향 (다음 Stanley 에서 씀)
+        self.delta = steer / 30.0 * MAX_WHEEL      # 실제로 보낸 조향 
         self.v_des = v_des
         return [steer, float(np.clip(v_des * 3.6, 0.0, 100.0))]
 
-    def emergency_brake(self, road, s_car, path):
+    def emergency_brake(self, road, s_car, path, v_now=0.0):
         """긴급 제동: 이번 프레임에 찾은 차가 내 길 앞을 막고 있으면
         그 앞에서 설 수 있는 속도로 줄인다"""
         limit = None
@@ -294,7 +389,7 @@ class Driver:
                 lo, hi = lane_c - d['W'] / 2 - 0.15, lane_c + d['W'] / 2 + 0.15
             if lo - 0.25 < q_path + CAR_HALF_W and hi + 0.25 > q_path - CAR_HALF_W:
                 v_obj = 3.0 if d['bike'] else CAR_SPEED
-                v = v_obj * 0.8 + math.sqrt(2 * A_BRAKE * max(gap - 1.5, 0.0))
+                v = v_obj * 0.8 + math.sqrt(2 * A_BRAKE * max(gap - 1.5 - v_now * REACT, 0.0))
                 if gap < 1.0:
                     v = 0.0
                 limit = v if limit is None else min(limit, v)
@@ -320,10 +415,10 @@ class Driver:
         lock = (-30.0 if left_cut >= 2 and right_cut == 0 else 30.0 if right_cut >= 2 and left_cut == 0 else None)
         self.lock_t = self.lock_t + self.dt if lock is not None else 0.0
         if lock is not None and self.lock_t < LOCK_TIME:
-            return lock, 2.0
+            return lock, NOROAD_V
         # 가까이 보이는 도로 칸들의 가운데로 간다
         steer, _ = steer_to(max(float(X[near].mean()), 3.0), float(Y[near].mean()))
-        return steer, 2.0
+        return steer, NOROAD_V
 
     @staticmethod
     def edge_guard(bev, steer, v=0.0):
